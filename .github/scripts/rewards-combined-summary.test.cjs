@@ -11,15 +11,11 @@ test('combined session report retains six account blocks, unknown results and es
  for(let id=1;id<=6;id++)assert.ok(text.includes('Báo cáo tài khoản '+id+'/6'));
  assert.equal((text.match(/Không chạy hoặc chưa có kết quả của lượt này/g)||[]).length,5);
 });
-test('short and oversized reports each make only one Telegram request with full content',async()=>{
- for(const size of [100,6000]){
-  const calls=[],text='x'.repeat(size);
-  await telegram(text,{TELEGRAM_BOT_TOKEN:'test',TELEGRAM_CHAT_ID:'test'},async(url,options)=>{
-   calls.push(url);
-   if(size>4096){assert.ok(url.endsWith('/sendDocument'));assert.equal(await options.body.get('document').text(),text);}
-   else {assert.ok(url.endsWith('/sendMessage'));assert.equal(JSON.parse(options.body).text,text);}
-   return {ok:true,json:async()=>({ok:true})};
-  });
-  assert.equal(calls.length,1);
- }
+test('Telegram sends short messages once and refuses unsplit long input',async()=>{
+ let calls=0;
+ const fetchFn=async(url,options)=>{calls++;assert.ok(url.endsWith('/sendMessage'));return {ok:true,json:async()=>({ok:true})};};
+ await telegram('short',{TELEGRAM_BOT_TOKEN:'fixture',TELEGRAM_CHAT_ID:'fixture'},fetchFn);
+ assert.equal(calls,1);
+ await assert.rejects(telegram('x'.repeat(6000),{TELEGRAM_BOT_TOKEN:'fixture',TELEGRAM_CHAT_ID:'fixture'},fetchFn),/must be split/);
+ assert.equal(calls,1);
 });

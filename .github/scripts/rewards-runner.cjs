@@ -558,20 +558,11 @@ function accountMessage(r, email, url) {
 async function telegram(text, env = process.env, fetchFn = fetch) {
   if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) throw new Error('Telegram secrets missing');
   // Do not retry ambiguous network failures: that can send duplicate notifications.
-  let response;
-  if (text.length > 4096) {
-    const plain=text.replace(/<[^>]*>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&');
-    const form=new FormData();
-    form.append('chat_id',env.TELEGRAM_CHAT_ID);
-    form.append('caption','🏆 MICROSOFT REWARDS · '+(env.REWARDS_GROUP_LABEL==='group2'?'NHÓM 2':'NHÓM 1')+' · Báo cáo đầy đủ 6 tài khoản trong file đính kèm.');
-    form.append('document',new Blob([plain],{type:'text/plain;charset=utf-8'}),'rewards-'+(env.RUN_DATE||dateVN())+'-'+(env.RUN_MODE||'report')+'.txt');
-    response=await fetchFn(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`,{method:'POST',body:form,signal:AbortSignal.timeout(20000)});
-  } else {
-    response=await fetchFn(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,{
-      method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({chat_id:env.TELEGRAM_CHAT_ID,text,parse_mode:'HTML',link_preview_options:{is_disabled:true}}),
-      signal:AbortSignal.timeout(20000)});
-  }
+  if(text.length>4096) throw new Error('Oversized report must be split by the delivery ledger');
+  const response=await fetchFn(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({chat_id:env.TELEGRAM_CHAT_ID,text,parse_mode:'HTML',link_preview_options:{is_disabled:true}}),
+    signal:AbortSignal.timeout(20000)});
   const body = await response.json();
   if (!response.ok || body.ok !== true) {
     const error = new Error('Telegram rejected notification');

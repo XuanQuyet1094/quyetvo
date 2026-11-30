@@ -33,14 +33,23 @@ async function deliverRoute(route, send) {
     console.warn('::warning::Saved notification has an uncertain outcome; verify Telegram before sending manually.');
     return record.status;
   }
-  if (!['pending','failed'].includes(record.status) || record.attempts >= 3) return record.status;
+  if (!['pending','failed','partial'].includes(record.status) || record.attempts >= 3) return record.status;
   // A SHA conflict prevents concurrent senders from acquiring the same notification.
+  const parts=require('./rewards-telegram-parts.cjs').splitReport(record.text);
   const reserved = {...record,status:'sending',attempts:record.attempts+1,startedAt:new Date().toISOString()};
   const sha = await write(route,reserved,file.sha);
   try {
-    await send(record.text);
+    if(parts.length===1) await send(parts[0]);
+    else for(let index=0;index<parts.length;index++){
+      const childRoute=route.replace(/\.json$/,'.part-'+(index+1)+'.json');
+      const old=await state.api(childRoute+'?ref='+privateBranch,{},true);
+      if(!old)await write(childRoute,{schema:1,text:parts[index],status:'pending',attempts:0,destination:record.destination});
+      const status=await deliverRoute(childRoute,send);
+      if(index+1<parts.length) await new Promise(resolve=>setTimeout(resolve,1100));
+      if(status!=='sent')throw new Error('Saved report part remains undelivered; no duplicate send allowed');
+    }
   } catch (error) {
-    const status = error?.definitelyNotDelivered === true ? 'failed' : 'uncertain';
+    const status = parts.length>1 ? 'partial' : error?.definitelyNotDelivered === true ? 'failed' : 'uncertain';
     await write(route,{...reserved,status,finishedAt:new Date().toISOString()},sha);
     throw new Error(status === 'failed' ? 'Notification rejected; report-only retry is available' : 'Notification outcome uncertain; check Telegram before retrying');
   }

@@ -50,7 +50,7 @@ for (const mode of ['morning', 'retry', 'reconcile']) {
   test(`v5 ${mode} selects API without broadening activity or privacy settings`, () => {
     const config = configured(mode);
     assert.equal(config.rewardsMode, 'api');
-    assert.equal(config.workers.doVisualSearch, false);
+    assert.equal(config.workers.doVisualSearch, true);
     for (const key of ['doDailySet', 'doDailyCheckIn', 'doReadToEarn', 'doMobileSearch', 'doDesktopSearch'])
       assert.equal(config.workers[key], true);
     assert.equal(config.searchSettings.parallelSearching, false);
@@ -66,7 +66,9 @@ for (const mode of ['morning', 'retry', 'reconcile']) {
       assert.equal(config.autoClaimPunchcardRewards, false);
       assert.equal(config.ensureStreakProtection, false);
     }
-    assert.equal(configured(mode, {readingComplete: true}).workers.doReadToEarn, false);
+    const readingDone = configured(mode, {readingComplete: true});
+    assert.equal(readingDone.workers.doReadToEarn, false);
+    assert.equal(readingDone.workers.doVisualSearch, true);
   });
 }
 
@@ -88,3 +90,4 @@ test('legacy v4 configuration is not switched to an unsupported API mode', () =>
     assert.equal(config.rewardsMode, undefined);
   }
 });
+

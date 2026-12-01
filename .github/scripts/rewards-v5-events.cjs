@@ -1,6 +1,7 @@
 'use strict';
 // Adapter for the upstream v5 machine channel. Never forward raw events to Actions.
 const tasks = require('./rewards-tasks.cjs');
+const visual = require('./rewards-visual-search.cjs');
 const metric = x => Number.isSafeInteger(x) && x >= 0 && x <= 100000 ? x : null;
 const vnDate = value => new Date(Date.parse(value) + 7 * 3600000).toISOString().slice(0, 10);
 function failure(reason) {
@@ -23,9 +24,10 @@ function failure(reason) {
 }
 function collector(env, id) {
   const state = {tasks:tasks.tasks(), searchPoints:{mobile:null,desktop:null}, readingPoints:0, readingUncertain:false,
-    claimReceived:0, hasClaim:false, result:null, searchExecution:{mobile:'unknown',desktop:'unknown'}};
+    claimReceived:0, hasClaim:false, result:null, visualSearch:visual.initial(), searchExecution:{mobile:'unknown',desktop:'unknown'}};
   const daily = new Map(), claims = new Map();
   function activity(data, platform) {
+    state.visualSearch=visual.activity(state.visualSearch,data,platform);
     const complete = data.status === 'confirmed' || data.status === 'skipped' && /^(?:already-complete|offer-already-complete)$/.test(data.reason);
     const quotaPlatform=/^(mobile|desktop)-search-quota$/.exec(data.activity||'')?.[1];
     if(quotaPlatform && data.reason==='quota-unavailable' && state.searchExecution[quotaPlatform]==='unknown')
@@ -76,11 +78,15 @@ function collector(env, id) {
       !Number.isFinite(Date.parse(event.ts)) || vnDate(event.ts) !== env.RUN_DATE ||
       !['MAIN','MOBILE','DESKTOP'].includes(event.platform)) return null;
     const data=event.data, platform=event.platform.toLowerCase();
+    if(event.title==='VISUAL-SEARCH' && platform==='desktop' &&
+      /^(?:Starting daily Visual Search|Visual Search attempt \d+\/)/.test(String(event.message||'')))
+      state.visualSearch=visual.start(state.visualSearch);
     if(event.title==='SEARCH-BING' && /^Searching \| search=\d+/.test(String(event.message||'')) &&
       ['mobile','desktop'].includes(platform)) state.searchExecution[platform]='attempted';
     if (data?.kind === 'activity') activity(data,platform);
     if (data?.kind === 'account-info' && Array.isArray(data.streaks)) {
       for (const streak of data.streaks) {
+        state.visualSearch=visual.snapshot(state.visualSearch,streak,event.ts);
         const fresh = !streak.resetAt || Date.parse(streak.resetAt)>Date.parse(event.ts);
         if (!fresh || !/daily.?set/i.test(streak.label || '')) continue;
         if (streak.completedToday === true) state.tasks.dailySet='complete';
@@ -109,4 +115,5 @@ function collector(env, id) {
   return {state,accept};
 }
 module.exports={collector,failure};
+
 

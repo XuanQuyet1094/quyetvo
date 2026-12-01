@@ -12,9 +12,10 @@ function combinedSummary(jobs,env,summaryMessage,accountMessage) {
     if(!r){parts.push('<b>Báo cáo tài khoản '+id+'/6</b>\nKhông chạy hoặc chưa có kết quả của lượt này.');continue;}
     let detail=accountMessage(r,env['ACCOUNT_'+id+'_EMAIL']);
     if(!detail.includes('Keep earning:')) detail+='\n🎯 <b>Keep earning:</b> ❔ Chưa xác minh';
-    detail+='\n🔥 <b>Visual Search:</b> ❔ Chưa có dữ liệu xác minh riêng';
+    // accountMessage renders the validated Visual Search field exactly once.
     parts.push(detail.split('\n').slice(1).join('\n'));
   }
   return parts.join('\n\n');
 }
 module.exports={combinedSummary};
+

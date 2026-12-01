@@ -303,6 +303,7 @@ async function finish() {
   state[ctx.mode].timings=require('./rewards-performance.cjs').normalize(result.timings);
   state[ctx.mode].quotaDiagnostics=(Array.isArray(result.quotaDiagnostics)?result.quotaDiagnostics:[]).map(require('./rewards-search-evidence.cjs').diagnostic).filter(Boolean).slice(-40);
   state[ctx.mode].searchExecution=require('./rewards-search-evidence.cjs').execution(result.searchExecution);
+  state[ctx.mode].visualSearch=require('./rewards-visual-search.cjs').normalize(result.visualSearch);
   if (result.searchPoints) state[ctx.mode].searchPoints=searchLedger.runPoints(result.searchPoints);
   if (result.dailySearch) state[ctx.mode].dailySearch=searchLedger.progress(result.dailySearch);
   if (result.searchEvidence) state[ctx.mode].searchEvidence=require('./rewards-search-evidence.cjs').normalize(result.searchEvidence);
@@ -339,6 +340,7 @@ function safeReport(value, slot, date) {
     timings:require('./rewards-performance.cjs').normalize(value.timings),
     quotaDiagnostics:(Array.isArray(value.quotaDiagnostics)?value.quotaDiagnostics:[]).map(require('./rewards-search-evidence.cjs').diagnostic).filter(Boolean).slice(-40),
     searchExecution:require('./rewards-search-evidence.cjs').execution(value.searchExecution),
+    visualSearch:require('./rewards-visual-search.cjs').normalize(value.visualSearch),
     readingPoints: metric(value.readingPoints,true),
     ...(value.searchPoints ? {searchPoints:searchLedger.runPoints(value.searchPoints)} : {}),
     ...(value.dailySearch ? {dailySearch:searchLedger.progress(value.dailySearch)} : {}),
@@ -392,3 +394,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
+

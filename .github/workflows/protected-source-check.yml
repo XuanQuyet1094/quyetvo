@@ -35,7 +35,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ${{ secrets.REWARDS_PRIVATE_REPO }}
-          ref: f807cd4abfed704c15c51d0241bfd67aee2f219d
+          ref: f2cd43a12772d0628efb96542873ba5eccaa82a8
           path: bot
           token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           persist-credentials: false
@@ -46,7 +46,7 @@ jobs:
           quietBuild(process.env,[
             ['Dependencies','npm',['ci','--include=dev']],
             ['Build','npm',['run','build']],
-            ['v5 compatibility tests','node',['--test','scripts/main/automationCompatibility.test.cjs']]
+            ['v5 compatibility and dashboard recovery tests','node',['--test','scripts/main/automationCompatibility.test.cjs','scripts/main/dashboardBootstrapRecovery.test.cjs']]
           ]).catch(()=>{console.error('Protected verification failed; details remain private.');process.exitCode=1;});
           NODE
       - name: Preserve private verification details
@@ -58,3 +58,4 @@ jobs:
         run: node automation/.github/scripts/rewards-state.cjs upload-log
 
 # Verify Vietnam App check-in and Daily Set day boundaries independently of the host timezone.
+

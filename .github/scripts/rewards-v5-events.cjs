@@ -9,11 +9,14 @@ function failure(reason) {
   if (/Fraud_UserWarning|bot.score/i.test(text)) return 'BOT_WARNING';
   if (/RECOVERY_EMAIL_REQUIRED/.test(text)) return 'RECOVERY_EMAIL_REQUIRED';
   if (/AUTH_METHOD_UNAVAILABLE/.test(text)) return 'AUTH_METHOD_UNAVAILABLE';
+  if (/AUTH_REQUIRED|TOTP|OTP|2FA|authenticator|interactive|HTTP[_ ]40[13]|Microsoft login error|SIGN_IN_METHOD_PICKER|recovery email/i.test(text)) return 'AUTH_REQUIRED';
   if (/LOGIN_TRANSIENT_ERROR|Login failed or aborted at state: (?:EMAIL_INPUT|PASSWORD_INPUT)\b/.test(text)) return 'LOGIN_TRANSIENT_ERROR';
-  if (/TOTP|OTP|2FA|authenticator|interactive|HTTP 40[13]|Microsoft login error|SIGN_IN_METHOD_PICKER|recovery email/i.test(text)) return 'AUTH_REQUIRED';
   if (/429|rate.limit/i.test(text)) return 'HTTP_429';
   if (/timeout|timed.out|detached|ERR_|ECONN|ENET|fetch failed/i.test(text)) return 'NETWORK_TIMEOUT';
-  if (/^(?:Failed to acquire rewards context: )?REWARDS_BOOTSTRAP_HTTP_503: \/earn and \/dashboard unavailable$/.test(text)) return 'HTTP_503';
+  if (/^(?:Failed to acquire rewards context: )?REWARDS_BOOTSTRAP_HTTP_503: (?:\/earn and \/dashboard unavailable|authenticated dashboard unavailable after bounded recovery)$/.test(text)) return 'HTTP_503';
+  // A guessed cause in a dashboard error is not proof that authentication failed.
+  // This remains non-retryable unless same-run private evidence proves a transient failure.
+  if (/^(?:Failed to acquire rewards context: )?Rewards dashboard did not render \(no section#dailyset\) - likely a login\/redirect issue, aborting$/.test(text)) return 'DASHBOARD_UNAVAILABLE';
   if (/password|sign.in|login/i.test(text)) return 'AUTH_REQUIRED';
   if (/dashboard|snapshot|render/i.test(text)) return 'DASHBOARD_UNAVAILABLE';
   return 'FLOW_FAILED';
@@ -90,7 +93,7 @@ function collector(env, id) {
       for (const list of ['completed','incomplete','unavailable','notApplicable'])
         for (const item of data.completion?.[list] || []) activity(item,item.platform);
       const fatal=['failed','skipped','cancelled'].includes(data.status) || data.status==='partial' &&
-        /HTTP 40[13]|TOTP|password|authenticator|sign.in|login|service rate limit/i.test(String(data.reason||''));
+        /HTTP[_ ]40[13]|AUTH_REQUIRED|TOTP|password|authenticator|sign.in|login|service rate limit|REWARDS_BOOTSTRAP_HTTP_503/i.test(String(data.reason||''));
       const known=data.pointsKnown === true && metric(data.initialPoints)!==null && metric(data.currentBalance)!==null;
       const gain=known?data.currentBalance-data.initialPoints:null;
       state.result={schema:1,accountId:id,date:env.RUN_DATE,status:fatal?'failed':'completed',finished:true,
@@ -106,3 +109,4 @@ function collector(env, id) {
   return {state,accept};
 }
 module.exports={collector,failure};
+

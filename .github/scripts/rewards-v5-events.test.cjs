@@ -83,3 +83,17 @@ test('technical login timeouts are retryable labels while genuine authentication
  assert.equal(failure('Microsoft login error: wrong recovery email'),'AUTH_REQUIRED');
  assert.equal(failure('TOTP challenge timeout'),'AUTH_REQUIRED');
 });
+test('dashboard render guesses are not authentication evidence and typed 503 remains a failed partial run',()=>{
+ const reason='Failed to acquire rewards context: Rewards dashboard did not render (no section#dailyset) - likely a login/redirect issue, aborting';
+ assert.equal(failure(reason),'DASHBOARD_UNAVAILABLE');
+ assert.equal(failure('dashboard response was incomplete'),'DASHBOARD_UNAVAILABLE');
+ const transient='Failed to acquire rewards context: REWARDS_BOOTSTRAP_HTTP_503: authenticated dashboard unavailable after bounded recovery';
+ assert.equal(failure(transient),'HTTP_503');
+ for(const auth of ['AUTH_REQUIRED: dashboard login verification needed','Microsoft login error 503',
+  'HTTP_401 dashboard','HTTP 403 dashboard','TOTP challenge timeout','LOGIN_TRANSIENT_ERROR: TOTP rejected'])
+   assert.equal(failure(auth),'AUTH_REQUIRED');
+ const c=collector(env,1);
+ c.accept(make({kind:'account',status:'partial',reason:transient,pointsKnown:false,initialPoints:0,currentBalance:0,durationSeconds:2}));
+ assert.equal(c.state.result.status,'failed');assert.equal(c.state.result.errorCode,'HTTP_503');assert.equal(c.state.result.pointsEarned,null);
+});
+

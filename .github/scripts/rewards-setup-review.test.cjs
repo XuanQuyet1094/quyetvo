@@ -72,6 +72,52 @@ test('missing Actions access, missing logs, incomplete pagination and contradict
     async url=>url.endsWith('/logs')?{ok:true,text:async()=>log.replace('account: 1','account: 4')}:fetchEvidence(url)])
     assert.equal(await review.selectionView(s,ctx,fetchFn,env),s);
 });
+test('known TOTP build-test regression is recoverable only with matching run and skipped bot',()=>{
+  const affected={...entry,runId:'46940093785',startedAt:'2026-11-18T19:22:56Z'};
+  const buildJob={id:99,run_id:46940093785,conclusion:'failure',steps:[
+    {name:'Install browser and build',conclusion:'failure'},
+    {name:'Run selected activities within the configured time limit',conclusion:'skipped'}]};
+  const buildLog=[
+    '2026-11-18T19:22:45Z ##[group] Inputs',
+    '2026-11-18T19:22:45Z   account: 1',
+    '2026-11-18T19:22:45Z   run_mode: morning',
+    '2026-11-18T19:22:45Z   run_date: 2026-11-19',
+    '2026-11-18T19:22:45Z ##[endgroup]',
+    '✖ ported TOTP handler rejects a six-digit code used as a setup secret',
+    "TypeError: Cannot read properties of undefined (reading 'wait')",
+    'ℹ fail 1'].join('\n');
+  const oldRun={head_sha:'8554653841ade2b7368a68fdbd6912423412c65e'};
+  const confirmed=(e=affected,j=buildJob,l=buildLog,r=oldRun)=>
+    review.confirmedTotpBuildFailure(e,j,l,ctx,'morning',r,l);
+  assert.equal(confirmed(),true);
+  assert.equal(confirmed({...affected,logPath:'logs/bot.log'}),false);
+  assert.equal(confirmed(affected,{...buildJob,steps:[...buildJob.steps,{name:'Login',conclusion:'failure'}]}),false);
+  assert.equal(confirmed(affected,{...buildJob,steps:[buildJob.steps[0],{...buildJob.steps[1],conclusion:'success'}]}),false);
+  assert.equal(confirmed(affected,buildJob,buildLog.replace('account: 1','account: 5')),false);
+  assert.equal(confirmed(affected,buildJob,buildLog.replace('fail 1','fail 0')),false);
+  assert.equal(confirmed(affected,buildJob,buildLog,{head_sha:'some-other-sha'}),false);
+});
+test('TOTP build evidence creates a read-only one-retry selection',async()=>{
+  const s=state();s.morning.runId='46940093785';
+  s.morning.setupLogPath='setup-logs/2026-11-19/account-1-run-46940093785-attempt-1.log';
+  const buildJob={id:99,run_id:46940093785,conclusion:'failure',steps:[
+    {name:'Install browser and build',conclusion:'failure'},
+    {name:'Run selected activities within the configured time limit',conclusion:'skipped'}]};
+  const log=['##[group] Inputs','  account: 1','  run_mode: morning','  run_date: 2026-11-19',
+    '##[endgroup]','✖ ported TOTP handler rejects a six-digit code used as a setup secret',
+    "TypeError: Cannot read properties of undefined (reading 'wait')",'ℹ fail 1'].join('\n');
+  const evidence=async url=>url.includes('/contents/setup-logs/')?{ok:true,json:async()=>({encoding:'base64',content:Buffer.from(log).toString('base64')})}:
+    url.endsWith('/logs')?{ok:true,text:async()=>log}:
+    url.includes('/attempts/')?{ok:true,json:async()=>({total_count:1,jobs:[buildJob]})}:
+    {ok:true,json:async()=>({head_sha:'8554653841ade2b7368a68fdbd6912423412c65e'})};
+  const original=JSON.stringify(s);
+  const view=await review.selectionView(s,ctx,evidence,{...env,REWARDS_STATE_TOKEN:'fixture',REWARDS_PRIVATE_REPO:'example/private-state'});
+  assert.equal(view.morning.setupNotStarted,true);
+  assert.equal(view.morning.retryable,true);
+  assert.equal(eligible(view,ctx.date,ctx.slot),true);
+  assert.equal(JSON.stringify(s),original);
+  assert.equal(eligible({...view,retry:{status:'failed'}},ctx.date,ctx.slot),false);
+});
 test('SSH failure receipt keeps logs private and distinguishes timeout from bad SSH credentials', t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ssh-receipt-')), lines=[];
   t.mock.method(console,'error',line=>lines.push(line));

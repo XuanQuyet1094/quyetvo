@@ -27,6 +27,8 @@ test('patch is idempotent and fails closed on an unknown implementation',()=>{
  fs.writeFileSync(p,'                const code = this.generateTotpCode(totpSecret)\n');
  patch(root);const once=fs.readFileSync(p,'utf8');patch(root);assert.equal(fs.readFileSync(p,'utf8'),once);
  assert.equal((once.match(/await waitForFreshTotp/g)||[]).length,1);
+ assert.ok(once.indexOf('this.generateTotpCode(totpSecret) // Reject invalid setup keys')<once.indexOf('await waitForFreshTotp'));
+ assert.ok(once.lastIndexOf('this.generateTotpCode(totpSecret)')>once.indexOf('await waitForFreshTotp'));
  fs.writeFileSync(p,'changed implementation');assert.throws(()=>patch(root),/Unsupported/);
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });

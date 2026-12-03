@@ -11,6 +11,8 @@ function combinedSummary(jobs,env,summaryMessage,accountMessage) {
     try{r=JSON.parse(jobs['account_'+id]?.outputs?.result||'null');}catch{}
     if(!r){parts.push('<b>Báo cáo tài khoản '+id+'/6</b>\nKhông chạy hoặc chưa có kết quả của lượt này.');continue;}
     let detail=accountMessage(r,env['ACCOUNT_'+id+'_EMAIL']);
+    // A legacy primary-run label is redundant inside the combined session report.
+    detail=detail.replace(/^<b>Lượt chính · (Báo cáo tài khoản [1-6]\/6)<\/b>$/m,'<b>$1</b>');
     if(!detail.includes('Keep earning:')) detail+='\n🎯 <b>Keep earning:</b> ❔ Chưa xác minh';
     // accountMessage renders the validated Visual Search field exactly once.
     parts.push(detail.split('\n').slice(1).join('\n'));

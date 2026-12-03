@@ -3,6 +3,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const SSH_STEP = 'Start verified AZDIGI SOCKS5 tunnel';
 const BOT_STEP = 'Run selected activities within the configured time limit';
+const BUILD_STEP = 'Install browser and build';
+const AFFECTED_BUILD_SHA = '8554653841ade2b7368a68fdbd6912423412c65e';
+function hasFixedTotpBuild() {
+  try {
+    const source = fs.readFileSync(path.join(__dirname, 'rewards-totp-freshness.cjs'), 'utf8');
+    return source.includes('this.generateTotpCode(totpSecret) // Reject invalid setup keys before waiting.') &&
+      source.includes('await waitForFreshTotp(ms => this.bot.utils.wait(ms))');
+  } catch { return false; }
+}
 const timeoutLine = /^ssh: connect to host .+ port .+: Connection timed out$/;
 const vnDate = ms => new Date(ms + 7 * 3600000).toISOString().slice(0, 10);
 
@@ -59,6 +68,28 @@ function confirmedSshTimeout(entry, job, text, ctx, mode) {
   return sshTimeout(errors.join('\n'));
 }
 
+function confirmedTotpBuildFailure(entry, job, text, ctx, mode, oldRun, setupText) {
+  if (oldRun?.head_sha !== AFFECTED_BUILD_SHA || !hasFixedTotpBuild() ||
+      entry?.status !== 'failed' || entry.errorCode !== 'SETUP_FAILED' || entry.logPath ||
+      !/^\d+$/.test(entry.runId || '') || !/^\d+$/.test(entry.runAttempt || '') ||
+      job?.conclusion !== 'failure' || String(job.run_id) !== entry.runId) return false;
+  const start = Date.parse(entry.startedAt), end = Date.parse(entry.finishedAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start ||
+      vnDate(start) !== ctx.date || vnDate(end) !== ctx.date) return false;
+  const failures = job.steps?.filter(step => step.conclusion === 'failure') || [];
+  if (failures.length !== 1 || failures[0].name !== BUILD_STEP ||
+      job.steps?.find(step => step.name === BOT_STEP)?.conclusion !== 'skipped') return false;
+  const lines = String(text).split(/\r?\n/);
+  const inputs = lines.slice(lines.findIndex(line => line.includes('##[group] Inputs')));
+  if (!inputs.some(line => line.trim().endsWith(`account: ${ctx.slot}`)) ||
+      !inputs.some(line => line.trim().endsWith(`run_mode: ${mode}`)) ||
+      !inputs.some(line => line.trim().endsWith(`run_date: ${ctx.date}`))) return false;
+  const privateLines = String(setupText).split(/\r?\n/);
+  return privateLines.some(line => line.includes('✖ ported TOTP handler rejects a six-digit code used as a setup secret')) &&
+    privateLines.some(line => line.includes("TypeError: Cannot read properties of undefined (reading 'wait')")) &&
+    privateLines.some(line => /ℹ fail 1\b/.test(line));
+}
+
 async function selectionView(state, ctx, fetchFn = fetch, env = process.env) {
   if (!['retry','reconcile'].includes(ctx.mode) || state?.date !== ctx.date || state.accountId !== ctx.slot ||
       !env.GITHUB_TOKEN || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(env.GITHUB_REPOSITORY || '')) return state;
@@ -76,7 +107,8 @@ async function selectionView(state, ctx, fetchFn = fetch, env = process.env) {
     if (!Array.isArray(data.jobs) || !Number.isSafeInteger(data.total_count) ||
         data.total_count > 100 || data.total_count !== data.jobs.length) throw new Error('Incomplete job evidence');
     const candidates = data.jobs.filter(job => job.conclusion === 'failure' &&
-      String(job.run_id) === entry.runId && job.steps?.some(step => step.name === SSH_STEP && step.conclusion === 'failure'));
+      String(job.run_id) === entry.runId && job.steps?.some(step =>
+        [SSH_STEP, BUILD_STEP].includes(step.name) && step.conclusion === 'failure'));
     if (candidates.length > 6) throw new Error('Unexpected job evidence');
     for (const job of candidates) {
       if (!Number.isSafeInteger(job.id) || job.id < 1) continue;
@@ -88,13 +120,31 @@ async function selectionView(state, ctx, fetchFn = fetch, env = process.env) {
         console.log('Confirmed earlier SSH timeout before bot startup; one daily recovery is eligible.');
         return {...state, morning:{...entry, errorCode:'NETWORK_TIMEOUT', retryable:true, setupNotStarted:true}};
       }
+      const setupPath = `setup-logs/${ctx.date}/account-${ctx.slot}-run-${entry.runId}-attempt-${entry.runAttempt}.log`;
+      if (job.steps?.some(step => step.name === BUILD_STEP && step.conclusion === 'failure') &&
+          entry.setupLogPath === setupPath && env.REWARDS_STATE_TOKEN &&
+          /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(env.REWARDS_PRIVATE_REPO || '') && hasFixedTotpBuild()) {
+        const run = await fetchFn(`${api}/actions/runs/${entry.runId}`, options());
+        if (!run.ok) throw new Error('Original run unavailable');
+        const privateResponse = await fetchFn(`https://api.github.com/repos/${env.REWARDS_PRIVATE_REPO}/contents/${setupPath}?ref=rewards-state`,
+          {headers:{Authorization:`Bearer ${env.REWARDS_STATE_TOKEN}`,Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(20000)});
+        if (!privateResponse.ok) throw new Error('Private setup evidence unavailable');
+        const privateFile = await privateResponse.json();
+        if (privateFile.encoding !== 'base64' || typeof privateFile.content !== 'string' ||
+            privateFile.content.length > 2 * 1024 * 1024) throw new Error('Invalid private setup evidence');
+        const setupText = Buffer.from(privateFile.content, 'base64').toString('utf8');
+        if (confirmedTotpBuildFailure(entry, job, text, ctx, 'morning', await run.json(), setupText)) {
+        console.log('Confirmed prior TOTP build-test regression before bot startup; one daily recovery is eligible.');
+        return {...state, morning:{...entry, errorCode:'BUILD_TEST_REGRESSION', retryable:true, setupNotStarted:true}};
+        }
+      }
     }
   } catch {
     console.warn('Earlier setup failure could not be verified; recovery eligibility unchanged.');
   }
   return state;
 }
-module.exports = {sshTimeout, recordSshFailure, confirmedSshTimeout, selectionView};
+module.exports = {sshTimeout, recordSshFailure, confirmedSshTimeout, confirmedTotpBuildFailure, selectionView};
 if (require.main === module) {
   if (process.argv[2] !== 'record-ssh') process.exitCode = 1;
   else try { recordSshFailure(process.argv[3]); }

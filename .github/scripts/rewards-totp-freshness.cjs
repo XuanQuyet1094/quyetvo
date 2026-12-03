@@ -4,7 +4,8 @@ const helper="export async function waitForFreshTotp(\n    wait: (ms: number) =>
 function patch(root){
  const file=path.join(root,'src/browser/auth/methods/Totp2FALogin.ts');
  const target="                const code = this.generateTotpCode(totpSecret)";
- const injected="                await waitForFreshTotp(ms => this.bot.utils.wait(ms))\n"+target;
+ const injected="                this.generateTotpCode(totpSecret) // Reject invalid setup keys before waiting.\n"+
+ "                await waitForFreshTotp(ms => this.bot.utils.wait(ms))\n"+target;
  let source=fs.readFileSync(file,'utf8');
  if(source.includes(injected)){
    if(!source.includes("import { waitForFreshTotp } from './TotpFreshness'"))throw new Error('Incomplete TOTP freshness patch');

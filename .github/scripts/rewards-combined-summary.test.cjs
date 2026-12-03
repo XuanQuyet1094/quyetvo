@@ -11,6 +11,16 @@ test('combined session report retains six account blocks, unknown results and es
  for(let id=1;id<=6;id++)assert.ok(text.includes('Báo cáo tài khoản '+id+'/6'));
  assert.equal((text.match(/Không chạy hoặc chưa có kết quả của lượt này/g)||[]).length,5);
 });
+test('combined report removes only a legacy primary-run prefix in account headings',()=>{
+ const jobs={account_1:{outputs:{result:JSON.stringify({accountId:1,date:'2026-12-03',status:'completed',pointsEarned:5})}}};
+ const fixture=()=>'<b>Thống kê</b>\n<b>1.</b> old detail';
+ const account=()=> '🏆 <b>MICROSOFT REWARDS</b>\n<b>Lượt chính · Báo cáo tài khoản 1/6</b>\n👤 <code>fixture</code>\n📅 2026-12-03';
+ const report=combinedSummary(jobs,{RUN_MODE:'morning',RUN_DATE:'2026-12-03'},fixture,account);
+ assert.ok(report.includes('<b>Báo cáo tài khoản 1/6</b>'));
+ assert.ok(!report.includes('Lượt chính · Báo cáo tài khoản'));
+ assert.ok(report.includes('👤 <code>fixture</code>'));
+ assert.ok(report.includes('📅 2026-12-03'));
+});
 test('Telegram sends short messages once and refuses unsplit long input',async()=>{
  let calls=0;
  const fetchFn=async(url,options)=>{calls++;assert.ok(url.endsWith('/sendMessage'));return {ok:true,json:async()=>({ok:true})};};

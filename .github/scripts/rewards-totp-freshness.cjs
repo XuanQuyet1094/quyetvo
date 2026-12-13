@@ -12,6 +12,14 @@ function extendConfirmation(source){
    throw new Error('Unsupported TOTP confirmation timeout');
  return source.slice(0,start)+method.replace(before,after)+source.slice(end);
 }
+function extendFillTimeout(source){
+ const before='await visibleInput.fill(code, { timeout: 5000 })';
+ const after='await visibleInput.fill(code, { timeout: 15000 })';
+ if(!source.includes('private async fillCode('))return source;
+ if(source.split(before).length+source.split(after).length!==3)
+   throw new Error('Unsupported TOTP input timeout');
+ return source.replace(before,after);
+}
 function patch(root){
  const file=path.join(root,'src/browser/auth/methods/Totp2FALogin.ts');
  const target="                const code = this.generateTotpCode(totpSecret)";
@@ -25,6 +33,7 @@ function patch(root){
    source="import { waitForFreshTotp } from './TotpFreshness'\n"+source.replace(target,injected);
  }
  fs.writeFileSync(path.join(root,'src/browser/auth/methods/TotpFreshness.ts'),helper);
+ source=extendFillTimeout(source);
  fs.writeFileSync(file,extendConfirmation(source));
 }
 module.exports={patch,helper};

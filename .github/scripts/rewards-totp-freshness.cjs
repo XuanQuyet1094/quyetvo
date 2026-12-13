@@ -1,6 +1,17 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
 const helper="export async function waitForFreshTotp(\n    wait: (ms: number) => Promise<unknown>,\n    now: () => number = Date.now\n): Promise<void> {\n    const remaining = 30000 - (now() % 30000)\n    if (remaining < 5000) {\n        await wait(remaining + 100)\n        if (30000 - (now() % 30000) < 5000) {\n            throw new Error('TOTP freshness window unavailable')\n        }\n    }\n}\n";
+function extendConfirmation(source){
+ const start=source.indexOf('private async confirmAdvance(');
+ if(start<0)return source; // Partial test fixtures have no confirmation method.
+ const end=source.indexOf('\n    }',start);
+ const before='{ timeout: 10000, polling: 100 }';
+ const after='{ timeout: 30000, polling: 100 }';
+ const method=source.slice(start,end);
+ if(end<0 || method.split(before).length+method.split(after).length!==3)
+   throw new Error('Unsupported TOTP confirmation timeout');
+ return source.slice(0,start)+method.replace(before,after)+source.slice(end);
+}
 function patch(root){
  const file=path.join(root,'src/browser/auth/methods/Totp2FALogin.ts');
  const target="                const code = this.generateTotpCode(totpSecret)";
@@ -14,6 +25,6 @@ function patch(root){
    source="import { waitForFreshTotp } from './TotpFreshness'\n"+source.replace(target,injected);
  }
  fs.writeFileSync(path.join(root,'src/browser/auth/methods/TotpFreshness.ts'),helper);
- fs.writeFileSync(file,source);
+ fs.writeFileSync(file,extendConfirmation(source));
 }
 module.exports={patch,helper};

@@ -130,7 +130,7 @@ jobs:
           if ssh -M -S "$RUNNER_TEMP/azdigi.sock" \
             -o StrictHostKeyChecking=yes -o BatchMode=yes \
             -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes \
-            -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+            -o ConnectTimeout=60 -o ServerAliveInterval=30 \
             -o ServerAliveCountMax=3 \
             -f -N -D 127.0.0.1:1080 -p "$AZDIGI_SSH_PORT" \
             -i ~/.ssh/azdigi_key "$AZDIGI_SSH_USER@$AZDIGI_SSH_HOST" 2>"$ssh_error"; then

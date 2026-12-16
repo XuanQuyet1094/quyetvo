@@ -21,7 +21,7 @@ function sshTimeout(text) {
 }
 
 // A fixed failure receipt lets state and Telegram agree, without printing SSH output publicly.
-function recordSshFailure(file, env = process.env) {
+function recordSshFailure(file, env = process.env, allowTimeout = true) {
   const slot = Number(env.ACCOUNT_SLOT);
   if (![1,2,3,4,5,6].includes(slot) || !/^\d{4}-\d{2}-\d{2}$/.test(env.RUN_DATE || '') ||
       !env.RUNNER_TEMP || !env.REPORT_PATH) throw new Error('Invalid SSH failure context');
@@ -32,13 +32,13 @@ function recordSshFailure(file, env = process.env) {
   for (const name of ['AZDIGI_SSH_HOST','AZDIGI_SSH_USER','AZDIGI_SSH_PORT'])
     if (env[name]) safe = safe.split(env[name]).join('[REDACTED SSH]');
   fs.appendFileSync(path.join(folder, `setup-account-${slot}.log`), '\n[SSH] ' + safe + '\n', {mode:0o600});
-  const timeout = sshTimeout(raw);
+  const timeout = allowTimeout && sshTimeout(raw);
   // Never overwrite a result from an already-started bot or a different failure stage.
   fs.writeFileSync(env.REPORT_PATH, JSON.stringify({accountId:slot, date:env.RUN_DATE, status:'failed',
     errorCode:timeout ? 'NETWORK_TIMEOUT' : 'SETUP_FAILED', initialBalance:null, finalBalance:null,
     pointsEarned:null, readingPoints:0, searchQuota:'unknown',
     diagnostic:{stage:'STARTING', errors:timeout ? ['TIMEOUT'] : []}}), {flag:'wx', mode:0o600});
-  console.error(timeout ? 'SSH connection timed out; eligible for one daily recovery attempt.' :
+  console.error(timeout ? 'SSH connection timed out. NETWORK_TIMEOUT recorded for daily recovery.' :
     'SSH setup failed; detailed log remains private.');
 }
 
@@ -147,6 +147,6 @@ async function selectionView(state, ctx, fetchFn = fetch, env = process.env) {
 module.exports = {sshTimeout, recordSshFailure, confirmedSshTimeout, confirmedTotpBuildFailure, selectionView};
 if (require.main === module) {
   if (process.argv[2] !== 'record-ssh') process.exitCode = 1;
-  else try { recordSshFailure(process.argv[3]); }
+  else try { recordSshFailure(process.argv[3], process.env, process.argv[4] === 'timeout'); }
   catch { console.error('SSH failure receipt could not be recorded; no recovery was authorized.'); process.exitCode = 1; }
 }

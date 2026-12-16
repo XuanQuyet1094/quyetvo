@@ -207,7 +207,7 @@ test('workflow SSH wrapper preserves exit status, hides raw SSH errors and recor
     const e={...process.env,ACCOUNT_SLOT:'1',RUN_DATE:ctx.date,RUNNER_TEMP:dir,REPORT_PATH:path.join(dir,'result.json'),
       AZDIGI_SSH_HOST:'synthetic.private.invalid',AZDIGI_SSH_USER:'fixture-user',AZDIGI_SSH_PORT:'2222'};
     const result=spawnSync('bash',['-e','-o','pipefail'],{env:e,encoding:'utf8',input:
-      "ssh() { printf '%s\\n' 'ssh: connect to host synthetic.private.invalid port 2222: Connection timed out' >&2; return 255; }\n"+script});
+      "sleep() { test \"$1\" = 15; }\nssh() { printf '%s\\n' 'ssh: connect to host synthetic.private.invalid port 2222: Connection timed out' >&2; return 255; }\n"+script});
     assert.equal(result.status,255);assert.ok(!result.stderr.includes('synthetic.private.invalid'));
     assert.equal(JSON.parse(fs.readFileSync(e.REPORT_PATH)).errorCode,'NETWORK_TIMEOUT');
     assert.equal(fs.existsSync(path.join(dir,'azdigi-ssh-error.log')),false);

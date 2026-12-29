@@ -157,9 +157,16 @@ jobs:
             exit "$ssh_status"
           done
           for url in https://rewards.bing.com/ https://www.bing.com/; do
-            curl --fail --silent --show-error --location \
-              --connect-timeout 15 --max-time 45 \
-              --proxy socks5h://127.0.0.1:1080 "$url" -o /dev/null
+            http_code=$(curl --fail --silent --show-error --location \
+              --connect-timeout 15 --max-time 45 --write-out '%{http_code}' \
+              --proxy socks5h://127.0.0.1:1080 "$url" -o /dev/null) || {
+              curl_status=$?
+              if [[ $curl_status == 22 && $http_code == 500 ]]; then
+                node automation/.github/scripts/rewards-setup-review.cjs record-http-500 ||
+                  echo '::warning::Could not record HTTP_500 for the connectivity check.'
+              fi
+              exit "$curl_status"
+            }
           done
 
       - name: Run selected activities within the configured time limit

@@ -10,7 +10,7 @@ const {stateResult, eligible} = require('./rewards-state.cjs');
 const workflow = fs.readFileSync(path.join(__dirname, '../workflows/rewards-account.yml'), 'utf8');
 const step = workflow.split('- name: Start verified AZDIGI SOCKS5 tunnel')[1].split('\n      - name:')[0];
 const script = step.slice(step.indexOf('          umask 077')).replace(/^          /gm, '')
-  .replace('node automation/.github/scripts/rewards-setup-review.cjs',
+  .replaceAll('node automation/.github/scripts/rewards-setup-review.cjs',
     'node ' + JSON.stringify(path.join(__dirname, 'rewards-setup-review.cjs')));
 const mock = `
 n=0
@@ -39,15 +39,20 @@ curl() {
     *) return 98 ;;
   esac
   echo "$url" >> events
-  test "$url" != "$FAIL_URL" || return 28
+  if [ "$url" = "$FAIL_URL" ]; then
+    printf '%s' "$HTTP_CODE"
+    return "$CURL_EXIT"
+  fi
+  printf '200'
 }
 `;
 
-function simulate(t, first, second = '', failUrl = '') {
+function simulate(t, first, second = '', failUrl = '', httpCode = '000', curlExit = 28, existing = null) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tunnel-test-'));
   t.after(() => fs.rmSync(dir, {recursive:true,force:true}));
   const report = path.join(dir,'receipt.json');
-  const env = {PATH:process.env.PATH, HOME:dir, RUNNER_TEMP:dir, REPORT_PATH:report,
+  if (existing) fs.writeFileSync(report, JSON.stringify(existing));
+  const env = {HTTP_CODE:httpCode, CURL_EXIT:String(curlExit), PATH:process.env.PATH, HOME:dir, RUNNER_TEMP:dir, REPORT_PATH:report,
     ACCOUNT_SLOT:'4', RUN_DATE:'2026-12-16', AZDIGI_SSH_HOST:'test.invalid',
     AZDIGI_SSH_PORT:'2222', AZDIGI_SSH_USER:'user', FIRST:first, SECOND:second, FAIL_URL:failUrl};
   const result = spawnSync('bash',['-eo','pipefail'],{cwd:dir,env,timeout:5000,encoding:'utf8',
@@ -94,4 +99,29 @@ test('non-timeout errors and mixed failures never acquire a timeout receipt', t 
       assert.equal(stateResult(receipt).retryable,false);
     }
   }
+});
+
+test('only a confirmed HTTP 500 before startup allows one daily retry', t => {
+  assert.ok(step.includes("--write-out '%{http_code}'"));
+  for (const url of ['rewards','bing']) {
+    const [status,events,receipt] = simulate(t,'ok','',url,'500',22);
+    assert.equal(status,22);
+    assert.deepEqual(events,url === 'rewards' ? ['ssh','rewards'] : ['ssh','rewards','bing']);
+    assert.equal(receipt.errorCode,'HTTP_500');
+    assert.equal(receipt.status,'failed');
+    assert.equal(receipt.readingPoints,0);
+    assert.equal(receipt.pointsEarned,null);
+    const state = {schema:1,date:receipt.date,accountId:receipt.accountId,morning:stateResult(receipt)};
+    assert.equal(eligible(state,'2026-12-16',4),true);
+    assert.equal(eligible({...state,retry:{status:'failed'}},state.date,4),false);
+    assert.equal(eligible({...state,test:{status:'failed',errorCode:'ACCOUNT_LOCKED'}},state.date,4),false);
+  }
+});
+
+test('other curl failures stay unchanged and a receipt is never overwritten', t => {
+  for (const [code,exit] of [['403',22],['503',22],['000',22],['500',28]]) {
+    assert.deepEqual(simulate(t,'ok','','rewards',code,exit),[exit,['ssh','rewards'],null]);
+  }
+  const existing = {status:'completed',pointsEarned:17};
+  assert.deepEqual(simulate(t,'ok','','bing','500',22,existing),[22,['ssh','rewards','bing'],existing]);
 });

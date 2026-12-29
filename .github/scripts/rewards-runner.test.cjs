@@ -34,9 +34,17 @@ test('only selected credentials enter the bot; browser and HTTP use SOCKS5', () 
   for (const key of ['ACCOUNT_EMAIL', 'ACCOUNT_PASSWORD', 'TELEGRAM_BOT_TOKEN', 'PRIVATE_REPO_TOKEN', 'AZDIGI_SSH_KEY']) assert.equal(env[key], undefined);
 });
 
+function fixtureBudgets(dir,date) {
+  const files=path.join(dir,'rewards-private');
+  fs.mkdirSync(files,{recursive:true});
+  for (const worker of ['search','reading']) {
+    fs.writeFileSync(path.join(files,worker+'-budget.json'),JSON.stringify({schema:1,accountId:2,date,points:0}));
+  }
+}
 async function fakeBot(source, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rewards-test-'));
   try {
+    if (options.env?.RUN_MODE==='retry') fixtureBudgets(dir,options.env.RUN_DATE);
     const code = await api.runAccount({command: process.execPath, args: ['-e', source], timeoutMs: 3000,
       killGraceMs: 20, ...options, env: {ACCOUNT_SLOT: '2', ACCOUNT_EMAIL: 'test@example.invalid',
         RUNNER_TEMP: dir, BOT_DIR: dir, ACCOUNT_PASSWORD: 'synthetic-password', ACCOUNT_TOTP_SECRET: 'JBSWY3DPEHPK3PXP', REPORT_PATH: path.join(dir, 'result.json'), ...(options.env || {})}});
@@ -56,6 +64,39 @@ test('v5 child events reach private Telegram reporting without a legacy recovery
  assert.ok(api.accountMessage(r.result,'fixture@example.invalid','https://example.invalid').includes('Còn hạng mục chưa hoàn tất/xác minh'));
  assert.equal(r.result.tasks.mobileSearch,'unknown');assert.equal(r.result.searchQuota,'unknown');
  assert.ok(!r.privateLog.includes('synthetic-password'));assert.ok(!r.privateLog.includes('test@example.invalid'));
+});
+test('Keep earning UI is limited to the three regular execution modes', t => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'keep-modes-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const date='2026-12-29';
+  fixtureBudgets(dir,date);
+  for (const mode of ['morning','retry','reconcile','test','app-test','app-read-test','app-auth-probe','diagnostic']) {
+    const child=api.childEnvironment({RUN_MODE:mode,RUN_DATE:date,RUNNER_TEMP:dir,REWARDS_KEEP_EARNING_UI:'1'},2);
+    assert.equal(child.REWARDS_KEEP_EARNING_UI,['morning','retry','reconcile'].includes(mode)?'1':'0',mode);
+  }
+});
+test('Keep earning trusts only this account and run, never credits clicks as balance or global completion', async t => {
+  const date=new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+  t.mock.method(Date,'now',()=>Date.parse(date+'T05:00:00Z'));
+  const data={schema:1,runId:date+':2:88',date,accountId:2,earned:30,max:49,remaining:4,clicked:2,full:false};
+  const event={version:2,user:'test@example.invalid',runId:data.runId,ts:date+'T05:00:01Z',platform:'MAIN',
+    title:'ACCOUNT-END',level:'info',message:'ok',data:{kind:'account',status:'completed',pointsKnown:true,
+    initialPoints:1000,currentBalance:1065,completion:{completed:[]}}};
+  const execute=async entries=>fakeBot(`
+    for(const entry of ${JSON.stringify(entries)}) console.log('KEEP_EARNING_EVIDENCE '+JSON.stringify(entry));
+    console.log('__REWARDS_EVENT__ '+JSON.stringify(${JSON.stringify(event)}));`,
+    {env:{RUN_DATE:date,RUN_MODE:'retry',GITHUB_RUN_ID:'88'}});
+  const full={...data,earned:50,remaining:0,full:true,clicked:4};
+  const partial=await execute([data,{...full,accountId:3},{...full,runId:'old'},{...full,date:'2020-01-01'}]);
+  assert.equal(partial.result.tasks.keepEarning,'missing');
+  assert.equal(partial.result.pointsEarned,65);
+  assert.match(api.accountMessage(partial.result),/Keep earning:.*Còn thiếu · 30\/49 điểm · Còn 4 thẻ · Đã bấm 2/);
+  const done=await execute([full]);
+  assert.equal(done.result.tasks.keepEarning,'complete');
+  assert.equal(done.result.tasks.dailySet,'unknown');
+  assert.match(api.accountMessage(done.result),/Keep earning:.*Hoàn thành · 50\/49 điểm · Đã bấm 4/);
+  assert.equal((await execute([{...full,remaining:1}])).result.tasks.keepEarning,'missing');
+  assert.equal((await execute([{...full,full:false}])).result.tasks.keepEarning,'unknown');
 });
 test('successful child yields verified balance and Daily Set completion', async () => {
   const result = await fakeBot(`console.log('private: synthetic-password');

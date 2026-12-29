@@ -116,7 +116,7 @@ function childEnvironment(source, id) {
     [`ACCOUNT_${id}_PASSWORD`]: source.ACCOUNT_PASSWORD || '',
     [`ACCOUNT_${id}_TOTP_SECRET`]: source.ACCOUNT_TOTP_SECRET || '',
     [`ACCOUNT_${id}_RECOVERY_EMAIL`]: source.ACCOUNT_RECOVERY_EMAIL || '',
-    [`ACCOUNT_${id}_GEO_LOCALE`]: 'VN', [`ACCOUNT_${id}_LANG_CODE`]: 'vi',
+    [`ACCOUNT_${id}_GEO_LOCALE`]: 'VN', [`ACCOUNT_${id}_LANG_CODE`]: 'en',
     [`ACCOUNT_${id}_PROXY_HTTP`]: 'true',
     [`ACCOUNT_${id}_PROXY_URL`]: 'socks5://127.0.0.1', [`ACCOUNT_${id}_PROXY_PORT`]: '1080',
     REWARDS_APP_AUTH_PROBE: source.RUN_MODE === 'app-auth-probe' ? 'true' : 'false',

@@ -162,7 +162,7 @@ jobs:
                 --connect-timeout 15 --max-time 45 --write-out '%{http_code}' \
                 --proxy socks5h://127.0.0.1:1080 "$url" -o /dev/null) && break || curl_status=$?
               if [[ $curl_status == 22 && $http_code == 500 ]]; then
-                if [[ $probe == 1 ]]; then
+                if [[ $probe == 1 && $SECONDS -lt 310 ]]; then
                   echo 'HTTP 500 during connectivity check. Retrying once in 5 seconds.'
                   sleep 5
                   continue

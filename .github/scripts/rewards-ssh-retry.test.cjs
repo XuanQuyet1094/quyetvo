@@ -40,6 +40,11 @@ curl() {
   esac
   echo "$url" >> events
   if [ "$url" = "$FAIL_URL" ]; then
+    if [[ $HTTP_CODE == once ]]; then
+      HTTP_CODE=500
+      if [[ -f already-failed ]]; then printf '200'; return 0; fi
+      touch already-failed
+    fi
     printf '%s' "$HTTP_CODE"
     return "$CURL_EXIT"
   fi
@@ -106,7 +111,10 @@ test('only a confirmed HTTP 500 before startup allows one daily retry', t => {
   for (const url of ['rewards','bing']) {
     const [status,events,receipt] = simulate(t,'ok','',url,'500',22);
     assert.equal(status,22);
-    assert.deepEqual(events,url === 'rewards' ? ['ssh','rewards'] : ['ssh','rewards','bing']);
+    const first = url === 'rewards' ? ['ssh','rewards'] : ['ssh','rewards','bing'];
+    assert.deepEqual(events,[...first,'wait-5',url]);
+    assert.deepEqual(simulate(t,'ok','',url,'once',22),
+      [0,[...first,'wait-5',url,...(url === 'rewards' ? ['bing'] : []),'ready'],null]);
     assert.equal(receipt.errorCode,'HTTP_500');
     assert.equal(receipt.status,'failed');
     assert.equal(receipt.readingPoints,0);
@@ -123,5 +131,5 @@ test('other curl failures stay unchanged and a receipt is never overwritten', t 
     assert.deepEqual(simulate(t,'ok','','rewards',code,exit),[exit,['ssh','rewards'],null]);
   }
   const existing = {status:'completed',pointsEarned:17};
-  assert.deepEqual(simulate(t,'ok','','bing','500',22,existing),[22,['ssh','rewards','bing'],existing]);
+  assert.deepEqual(simulate(t,'ok','','bing','500',22,existing),[22,['ssh','rewards','bing','wait-5','bing'],existing]);
 });
